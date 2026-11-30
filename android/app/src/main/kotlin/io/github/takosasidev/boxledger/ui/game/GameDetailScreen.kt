@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Psychology
@@ -309,7 +310,7 @@ fun GameDetailScreen(
             if (parent == null) {
                 SectionHeader("拡張")
                 expansions.forEachIndexed { index, ex ->
-                    val used = Stats.gameStats(library, ex.uuid)
+                    val used = remember(library, ex.uuid) { Stats.gameStats(library, ex.uuid) }
                     GroupItem(index, expansions.size, onClick = { onOpenGame(ex.uuid) }) {
                         ListItem(
                             colors = groupListItemColors(),
@@ -335,7 +336,7 @@ fun GameDetailScreen(
 
             if (sessions.isNotEmpty()) {
                 SectionHeader("最近のプレイ")
-                val recent = sessions.sortedByDescending { it.playedAt }.take(5)
+                val recent = remember(sessions) { sessions.sortedByDescending { it.playedAt }.take(5) }
                 recent.forEachIndexed { index, s ->
                     GroupItem(index, recent.size, onClick = { onOpenSession(s.uuid) }) {
                         ListItem(
@@ -393,6 +394,8 @@ fun GameDetailScreen(
         var deleteExpansions by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showDelete = false },
+            // ほかの削除の確認(ConfirmDialog)と同じ形にそろえる
+            icon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
             title = { Text("「${game.title}」を削除しますか") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

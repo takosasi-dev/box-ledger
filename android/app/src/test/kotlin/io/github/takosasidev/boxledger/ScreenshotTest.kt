@@ -9,6 +9,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -44,6 +46,19 @@ import io.github.takosasidev.boxledger.ui.settings.TagsScreen
 import io.github.takosasidev.boxledger.ui.stats.StatsScreen
 import io.github.takosasidev.boxledger.ui.stats.YearReviewScreen
 import io.github.takosasidev.boxledger.ui.theme.BoxLedgerTheme
+import io.github.takosasidev.boxledger.ui.components.ConfirmDialog
+import io.github.takosasidev.boxledger.ui.lending.LendDialog
+import io.github.takosasidev.boxledger.ui.play.GamePickerDialog
+import io.github.takosasidev.boxledger.ui.players.PlayerDialog
+import io.github.takosasidev.boxledger.ui.scan.ScanMatchDialog
+import io.github.takosasidev.boxledger.ui.scan.ScanOverlay
+import io.github.takosasidev.boxledger.ui.settings.TagDialog
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import org.junit.Rule
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.NavigationBarItem
@@ -59,6 +74,9 @@ import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+
+/** カメラの映像の代わりの地(暗い灰色。枠の外の幕と、枠の中の明るさの違いが見えるように)。 */
+private val CameraStandIn = Color(0xFF4A4F57)
 
 /**
  * 画面を PC の上で画像にする(端末が無くても見た目を確かめるため)。
@@ -151,6 +169,7 @@ class ScreenshotTest {
         return Library(genreTags = tags, players = players, games = games, playSessions = sessions, lendingRecords = lendings, settings = settings)
     }
 
+    @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class) // captureScreenRoboImage
     @Test
     fun 画面を撮る() {
         val app = ApplicationProvider.getApplicationContext<Application>()
@@ -186,6 +205,41 @@ class ScreenshotTest {
                 "settings" to { SettingsScreen(vm, library, {}, {}) },
                 "tags" to { TagsScreen(vm, library, {}) },
                 "backup" to { BackupScreen(vm, library, {}) },
+                // カメラは PC の上では動かないので、カメラの上に重ねる物だけを暗い地の上で撮る
+                "scan" to { Box(Modifier.fillMaxSize().background(CameraStandIn)) { ScanOverlay(slow = true, onManual = {}) } },
+                // ダイアログは別の窓に出るので、後ろの画面ごと撮る(shoot の dialog- の扱い)
+                "dialog-scan" to {
+                    // 動き続ける線(ScanOverlay)とダイアログを同時に出すと、テストが静まらずに止まるので、地だけにする
+                    Box(Modifier.fillMaxSize().background(CameraStandIn))
+                    ScanMatchDialog(listOfNotNull(library.game("g4"), library.game("g1")), {}, {})
+                },
+                "dialog-lend" to {
+                    GameDetailScreen(vm, library, "g6", {}, {}, {}, {}, {}, {})
+                    LendDialog(vm, library, "g6", {}, {})
+                },
+                "dialog-player" to {
+                    PlayersScreen(vm, library, {})
+                    PlayerDialog(library, library.player("p2"), {}, {})
+                },
+                "dialog-tag" to {
+                    TagsScreen(vm, library, {})
+                    TagDialog(library, library.genreTags[1], {}, {})
+                },
+                "dialog-pick" to {
+                    PlayEditScreen(vm, library, "", "", {}, {})
+                    GamePickerDialog(library, {}, {})
+                },
+                "dialog-delete" to {
+                    PlaysScreen(library, {}, {})
+                    ConfirmDialog(
+                        title = "このプレイ記録を削除しますか",
+                        text = "${today.minusDays(3)} の記録と、参加した人の結果を削除します。元に戻せません。",
+                        confirmLabel = "削除する",
+                        onConfirm = {},
+                        onDismiss = {},
+                        danger = true,
+                    )
+                },
                 // 下のナビの名前が幅 411dp で切れないかを見る(MainActivity と同じ 5 つの名前と字の大きさ)
                 "nav" to {
                     androidx.compose.material3.NavigationBar {
@@ -216,11 +270,19 @@ class ScreenshotTest {
         }
         fun shoot(file: String) {
             compose.mainClock.advanceTimeBy(1_000)
-            compose.waitForIdle()
-            compose.onRoot().captureRoboImage("build/outputs/roborazzi/$file.png")
+            // ダイアログは根が 2 つになる(onRoot が使えない)ので、画面全体を撮る。
+            // Robolectric はタッチのモードでないので、ダイアログの窓は最初の入力欄に合わせ、カーソルの点滅でいつまでも静まらない。
+            // そのためダイアログは waitForIdle を待たず、時計を 1 秒進めた所を撮る
+            if (file.startsWith("dialog-")) {
+                captureScreenRoboImage("build/outputs/roborazzi/$file.png")
+            } else {
+                compose.waitForIdle()
+                compose.onRoot().captureRoboImage("build/outputs/roborazzi/$file.png")
+            }
         }
         val long = setOf("collection", "collection-list", "detail", "edit", "play-edit", "player", "stats", "settings", "backup")
-        for (n in listOf("collection", "collection-list", "wishlist", "detail", "edit", "plays", "play-edit", "players", "player", "stats", "year", "lending", "settings", "tags", "backup", "nav")) {
+        val dialogs = listOf("dialog-player", "dialog-tag", "dialog-pick", "dialog-delete", "dialog-lend", "dialog-scan")
+        for (n in listOf("collection", "collection-list", "wishlist", "detail", "edit", "plays", "play-edit", "players", "player", "stats", "year", "lending", "settings", "tags", "backup", "nav") + dialogs) {
             for (d in listOf(false, true)) {
                 prepare(n)
                 dark = d
@@ -252,6 +314,40 @@ class ScreenshotTest {
                 name = n
                 shoot("$n-$label-light")
             }
+        }
+        // カメラの上に重ねる物
+        seedColor = indigo
+        for (d in listOf(false, true)) {
+            dark = d
+            name = "scan"
+            shoot("scan-${if (d) "dark" else "light"}")
+        }
+    }
+
+    /**
+     * 右下の大きなボタン(ExtendedFloatingActionButton)が、読み上げで名前を持つか。
+     * material3 1.5.0-alpha12 はボタンの文字を読み上げから外すので、icon の contentDescription が名前になる。
+     */
+    @Test
+    fun 右下のボタンは読み上げの名前を持つ() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = LedgerViewModel(LedgerRepository.get(app))
+        val library = seed(AppSettings())
+        var name by mutableStateOf("collection")
+        compose.setContent {
+            BoxLedgerTheme(library.settings) {
+                key(name) {
+                    when (name) {
+                        "collection" -> CollectionScreen(vm, library, {}, {}, {}, {}, {})
+                        "plays" -> PlaysScreen(library, {}, {})
+                        else -> PlayersScreen(vm, library, {})
+                    }
+                }
+            }
+        }
+        for ((screen, label) in listOf("collection" to "ゲームを追加", "plays" to "プレイを記録", "players" to "プレイヤーを追加")) {
+            name = screen
+            compose.onNode(hasClickAction() and hasContentDescription(label)).assertExists()
         }
     }
 }

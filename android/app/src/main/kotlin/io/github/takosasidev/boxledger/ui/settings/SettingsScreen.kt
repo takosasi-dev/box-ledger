@@ -98,6 +98,7 @@ import io.github.takosasidev.boxledger.ui.components.ConfirmDialog
 import io.github.takosasidev.boxledger.ui.components.SectionHeader
 import io.github.takosasidev.boxledger.ui.components.Stepper
 import io.github.takosasidev.boxledger.ui.components.SubScreen
+import io.github.takosasidev.boxledger.ui.components.TagBadges
 import io.github.takosasidev.boxledger.ui.theme.ColorChoices
 
 /** 頭の丸いアイコン・題・説明・右のスイッチの行。 */
@@ -298,34 +299,10 @@ fun TagsScreen(vm: LedgerViewModel, library: Library, onBack: () -> Unit) {
     }
 
     editing?.let { tag ->
-        var name by remember(tag) { mutableStateOf(tag.name) }
-        var color by remember(tag) { mutableIntStateOf(tag.colorArgb) }
-        val clash = library.genreTags.any { it.uuid != tag.uuid && it.name.equals(name.trim(), ignoreCase = true) }
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            title = { Text(if (tag.uuid.isEmpty()) "タグを追加" else "タグを編集") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it.take(30) },
-                        label = { Text("名前") },
-                        singleLine = true,
-                        isError = clash,
-                        supportingText = { if (clash) Text("同じ名前のタグが既にあります") },
-                    )
-                    ColorRow(color, { color = it })
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = name.isNotBlank() && !clash, onClick = {
-                    val saved = tag.copy(uuid = tag.uuid.ifEmpty { LedgerRepository.newUuid() }, name = name.trim(), colorArgb = color)
-                    editing = null
-                    vm.act { saveTag(saved) }
-                }) { Text("保存") }
-            },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text("キャンセル") } },
-        )
+        TagDialog(library, tag, onDismiss = { editing = null }) { saved ->
+            editing = null
+            vm.act { saveTag(saved) }
+        }
     }
 
     deleting?.let { tag ->
@@ -341,4 +318,40 @@ fun TagsScreen(vm: LedgerViewModel, library: Library, onBack: () -> Unit) {
             onDismiss = { deleting = null },
         )
     }
+}
+
+/** タグの追加と編集。[tag] の uuid が空なら新規。 */
+@Composable
+internal fun TagDialog(library: Library, tag: GenreTag, onDismiss: () -> Unit, onSave: (GenreTag) -> Unit) {
+    var name by remember(tag) { mutableStateOf(tag.name) }
+    var color by remember(tag) { mutableIntStateOf(tag.colorArgb) }
+    val clash = library.genreTags.any { it.uuid != tag.uuid && it.name.equals(name.trim(), ignoreCase = true) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Outlined.Sell, contentDescription = null) },
+        title = { Text(if (tag.uuid.isEmpty()) "タグを追加" else "タグを編集") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(30) },
+                    label = { Text("名前") },
+                    singleLine = true,
+                    isError = clash,
+                    supportingText = { if (clash) Text("同じ名前のタグが既にあります") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("色", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ColorRow(color, { color = it })
+                // 一覧での見え方(淡い地に濃い文字)を先に見せる
+                TagBadges(listOf(tag.copy(name = name.trim().ifEmpty { "タグ" }, colorArgb = color)))
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank() && !clash, onClick = {
+                onSave(tag.copy(uuid = tag.uuid.ifEmpty { LedgerRepository.newUuid() }, name = name.trim(), colorArgb = color))
+            }) { Text("保存") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("キャンセル") } },
+    )
 }

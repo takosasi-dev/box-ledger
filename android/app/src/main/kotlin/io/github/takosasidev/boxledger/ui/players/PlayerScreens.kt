@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -131,7 +133,8 @@ fun PlayersScreen(vm: LedgerViewModel, library: Library, onOpen: (String) -> Uni
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Filled.Add, contentDescription = null) }, text = { Text("プレイヤーを追加") })
+            // material3 1.5.0-alpha12 の ExtendedFAB は text を読み上げから外すので、名前は icon に持たせる
+            ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Filled.Add, contentDescription = "プレイヤーを追加") }, text = { Text("プレイヤーを追加") })
         },
     ) { padding ->
         if (library.players.isEmpty()) {
@@ -183,32 +186,44 @@ fun PlayerDialog(library: Library, original: Player?, onDismiss: () -> Unit, onS
     var color by remember { mutableIntStateOf(original?.colorArgb ?: ColorChoices[library.players.size % ColorChoices.size].second.toArgb()) }
     var memo by remember { mutableStateOf(original?.memo.orEmpty()) }
     var isSelf by remember { mutableStateOf(original?.isSelf ?: false) }
+    // 素早く 2 回押しても 1 人だけ保存する(ほかの画面の保存と同じ歯止め)
+    var saving by remember { mutableStateOf(false) }
     val sameName = library.players.any { it.uuid != original?.uuid && it.name == name.trim() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (original == null) "プレイヤーを追加" else "プレイヤーを編集") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it.take(50) },
-                    label = { Text("名前") },
-                    singleLine = true,
-                    supportingText = { if (sameName) Text("同じ名前の人が既にいます(このまま保存できます)") },
-                )
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // 選んでいる色と頭の文字を、一覧と同じ丸で先に見せる
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PlayerAvatar(name.trim().ifEmpty { "?" }, color, size = 48.dp)
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it.take(50) },
+                        label = { Text("名前") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).padding(start = 12.dp),
+                    )
+                }
+                if (sameName) {
+                    Text("同じ名前の人が既にいます(このまま保存できます)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("色", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ColorRow(color, { color = it })
-                OutlinedTextField(value = memo, onValueChange = { memo = it }, label = { Text("メモ(任意)") })
+                OutlinedTextField(value = memo, onValueChange = { memo = it }, label = { Text("メモ(任意)") }, maxLines = 4, modifier = Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("この人は自分", Modifier.weight(1f))
                     Switch(checked = isSelf, onCheckedChange = { isSelf = it })
                 }
                 if (isSelf && library.players.any { it.isSelf && it.uuid != original?.uuid }) {
-                    Text("「自分」は 1 人だけです。保存すると、今の「自分」の印は外れます。", style = MaterialTheme.typography.bodySmall)
+                    Text("「自分」は 1 人だけです。保存すると、今の「自分」の印は外れます。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = {
+            TextButton(enabled = name.isNotBlank() && !saving, onClick = {
+                if (saving) return@TextButton
+                saving = true
                 val base = original ?: Player(LedgerRepository.newUuid(), "", color)
                 onSave(base.copy(name = name.trim(), colorArgb = color, memo = memo.trim().ifEmpty { null }, isSelf = isSelf))
             }) { Text("保存") }

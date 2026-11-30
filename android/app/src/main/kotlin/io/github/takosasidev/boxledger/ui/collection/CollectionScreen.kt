@@ -226,10 +226,12 @@ fun CollectionScreen(
         floatingActionButton = {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SmallFloatingActionButton(onClick = onScan) { Icon(Icons.Filled.QrCodeScanner, contentDescription = "バーコードを読む") }
+                val addLabel = if (wish) "ほしいゲームを追加" else "ゲームを追加"
+                // material3 1.5.0-alpha12 の ExtendedFAB は text を読み上げから外すので、名前は icon に持たせる
                 ExtendedFloatingActionButton(
                     onClick = { onAdd(wish) },
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text(if (wish) "ほしいゲームを追加" else "ゲームを追加") },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = addLabel) },
+                    text = { Text(addLabel) },
                 )
             }
         },

@@ -1,5 +1,6 @@
 package io.github.takosasidev.boxledger.ui.theme
 
+import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
@@ -74,14 +75,7 @@ fun BoxLedgerTheme(settings: AppSettings, content: @Composable () -> Unit) {
         DarkModeMode.LIGHT -> false
         DarkModeMode.DARK -> true
     }
-    val manual = settings.manualThemeColor
-    // 壁紙からの配色は Android 12 以上だけ。それより古い端末は決まった配色にする
-    val scheme = if (settings.themeColorMode == ThemeColorMode.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-        // 色を選んでいない古い端末も、標準の紫ではなくアプリの色にする
-        schemeFromSeed(Color(manual ?: DefaultSeed), dark)
-    }
+    val scheme = appColorScheme(context, settings, dark)
     CompositionLocalProvider(
         LocalStatusColors provides if (dark) {
             StatusColors(good = Color(0xFF81C784), warn = Color(0xFFF5C518))
@@ -92,6 +86,16 @@ fun BoxLedgerTheme(settings: AppSettings, content: @Composable () -> Unit) {
         MaterialExpressiveTheme(colorScheme = scheme, content = content)
     }
 }
+
+/** アプリの配色。ホーム画面のウィジェットも同じ物を使う(Composable の外からも呼べるように)。 */
+fun appColorScheme(context: Context, settings: AppSettings, dark: Boolean): ColorScheme =
+    // 壁紙からの配色は Android 12 以上だけ。それより古い端末は決まった配色にする
+    if (settings.themeColorMode == ThemeColorMode.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else {
+        // 色を選んでいない古い端末も、標準の紫ではなくアプリの色にする
+        schemeFromSeed(Color(settings.manualThemeColor ?: DefaultSeed), dark)
+    }
 
 /**
  * 種の色からの配色。primary の系統に加えて、背景・カード・トーンのボタンの地にも種の色を薄く混ぜる

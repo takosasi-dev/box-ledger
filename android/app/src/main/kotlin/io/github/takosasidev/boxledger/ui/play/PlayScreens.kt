@@ -3,8 +3,11 @@
 package io.github.takosasidev.boxledger.ui.play
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.runtime.saveable.rememberSaveable
+import io.github.takosasidev.boxledger.core.model.Game
+import io.github.takosasidev.boxledger.ui.components.GameChoiceRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -38,7 +41,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -114,7 +116,8 @@ fun PlaysScreen(library: Library, onNew: () -> Unit, onOpen: (String) -> Unit) {
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = onNew, icon = { Icon(Icons.Filled.Add, contentDescription = null) }, text = { Text("プレイを記録") })
+            // material3 1.5.0-alpha12 の ExtendedFAB は text を読み上げから外すので、名前は icon に持たせる
+            ExtendedFloatingActionButton(onClick = onNew, icon = { Icon(Icons.Filled.Add, contentDescription = "プレイを記録") }, text = { Text("プレイを記録") })
         },
     ) { padding ->
         if (sessions.isEmpty()) {
@@ -166,8 +169,8 @@ private fun SessionRow(library: Library, s: PlaySession) {
     }
 }
 
-/** 入力の途中の 1 人分。スコアと順位は、打っている途中の文字のまま持つ。 */
-private data class Entry(val playerUuid: String, val score: String = "", val isWinner: Boolean = false, val rank: String = "")
+/** 入力の途中の 1 人分。スコアと順位は、打っている途中の文字のまま持つ。画面を回しても残すため Serializable にする。 */
+private data class Entry(val playerUuid: String, val score: String = "", val isWinner: Boolean = false, val rank: String = "") : java.io.Serializable
 
 private fun PlayResult.toEntry() = Entry(playerUuid, score?.let(Format::number).orEmpty(), isWinner, rank?.toString().orEmpty())
 
@@ -186,26 +189,31 @@ fun PlayEditScreen(vm: LedgerViewModel, library: Library, uuid: String, initialG
     /** そのゲームの前回のプレイ。使った拡張と参加した人の初期値にする(少ないタップで記録するため)。 */
     fun previous(gameUuid: String?): PlaySession? = library.playSessions.filter { it.gameUuid == gameUuid }.maxByOrNull { it.playedAt }
 
-    var gameUuid by remember { mutableStateOf(original?.gameUuid ?: initialGameUuid.ifEmpty { null }) }
-    var playedAt by remember { mutableStateOf(original?.playedAt ?: LocalDate.now()) }
-    var duration by remember { mutableStateOf(original?.durationMinutes?.toString().orEmpty()) }
-    var memo by remember { mutableStateOf(original?.memo.orEmpty()) }
-    var expansions by remember { mutableStateOf((original ?: previous(gameUuid))?.expansionUuids.orEmpty().toSet()) }
-    var entries by remember {
+    // 入力の途中の値は rememberSaveable で持ち、画面を回しても消さない
+    var gameUuid by rememberSaveable { mutableStateOf(original?.gameUuid ?: initialGameUuid.ifEmpty { null }) }
+    var playedAt by rememberSaveable { mutableStateOf(original?.playedAt ?: LocalDate.now()) }
+    var duration by rememberSaveable { mutableStateOf(original?.durationMinutes?.toString().orEmpty()) }
+    var memo by rememberSaveable { mutableStateOf(original?.memo.orEmpty()) }
+    var expansions by rememberSaveable { mutableStateOf((original ?: previous(gameUuid))?.expansionUuids.orEmpty().toSet()) }
+    var entries by rememberSaveable {
         mutableStateOf(
             original?.results?.map { it.toEntry() }
                 ?: previous(gameUuid)?.results?.map { Entry(it.playerUuid) }
                 ?: library.players.filter { it.isSelf }.map { Entry(it.uuid) },
         )
     }
-    var newPlayer by remember { mutableStateOf("") }
+    var newPlayer by rememberSaveable { mutableStateOf("") }
     var showGames by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
-    var celebrating by remember { mutableStateOf(false) }
+    // 紙吹雪の途中で回したら、もう一度流して閉じる(保存は済んでいるので、残ると 2 度目の保存ができてしまう)
+    var celebrating by rememberSaveable { mutableStateOf(false) }
 
     val game = library.game(gameUuid)
     val condition = game?.winCondition ?: WinCondition.MANUAL
-    val gameExpansions = library.games.filter { it.parentUuid != null && it.parentUuid == gameUuid && it.status == GameStatus.OWNED }
+    // 文字を打つたびに全部のゲームをなめ直さないように、ゲームとデータが変わったときだけ数え直す
+    val gameExpansions = remember(library, gameUuid) {
+        library.games.filter { it.parentUuid != null && it.parentUuid == gameUuid && it.status == GameStatus.OWNED }
+    }
     // 保存中は「保存」を受けない(素早く 2 回押すと、同じプレイが 2 件できていた)。
     // ボタンを押せなくするだけでは、描き直しの前に来た 2 回目を止められないので、save の中でも見る
     var saving by remember { mutableStateOf(false) }
@@ -396,40 +404,21 @@ fun PlayEditScreen(vm: LedgerViewModel, library: Library, uuid: String, initialG
     }
 
     if (showGames) {
-        // 記録を付けるのは本体だけ(拡張は「使った拡張」で選ぶ)。所有中でアーカイブしていない物
-        var search by remember { mutableStateOf("") }
-        val choices = library.games
-            .filter { !it.isExpansion && it.status == GameStatus.OWNED && !it.isArchived && it.title.contains(search.trim(), ignoreCase = true) }
-            .sortedBy { it.title }
-        AlertDialog(
-            onDismissRequest = { showGames = false },
-            title = { Text("ゲームを選ぶ") },
-            text = {
-                Column {
-                    OutlinedTextField(value = search, onValueChange = { search = it }, label = { Text("検索") }, singleLine = true)
-                    LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                        items(choices, key = { it.uuid }) { g ->
-                            Text(
-                                g.title,
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    gameUuid = g.uuid
-                                    // 新しい記録なら、選んだゲームの前回のプレイに合わせ直す
-                                    if (original == null) {
-                                        val before = previous(g.uuid)
-                                        expansions = before?.expansionUuids.orEmpty().toSet()
-                                        if (before != null && entries.all { it.score.isEmpty() }) entries = before.results.map { Entry(it.playerUuid) }
-                                    }
-                                    // 決め方の違うゲームに替えたら(高い方が勝ち → 低い方が勝ち など)、打ってあるスコアで順位を付け直す
-                                    if (g.winCondition != condition) entries = refill(entries, g.winCondition)
-                                    showGames = false
-                                }.padding(vertical = 14.dp),
-                            )
-                        }
-                    }
-                    if (choices.isEmpty()) Text("当てはまるゲームがありません。先にコレクションへ登録してください。", style = MaterialTheme.typography.bodySmall)
+        GamePickerDialog(
+            library,
+            onPick = { g ->
+                gameUuid = g.uuid
+                // 新しい記録なら、選んだゲームの前回のプレイに合わせ直す
+                if (original == null) {
+                    val before = previous(g.uuid)
+                    expansions = before?.expansionUuids.orEmpty().toSet()
+                    if (before != null && entries.all { it.score.isEmpty() }) entries = before.results.map { Entry(it.playerUuid) }
                 }
+                // 決め方の違うゲームに替えたら(高い方が勝ち → 低い方が勝ち など)、打ってあるスコアで順位を付け直す
+                if (g.winCondition != condition) entries = refill(entries, g.winCondition)
+                showGames = false
             },
-            confirmButton = { TextButton(onClick = { showGames = false }) { Text("閉じる") } },
+            onDismiss = { showGames = false },
         )
     }
 
@@ -447,4 +436,44 @@ fun PlayEditScreen(vm: LedgerViewModel, library: Library, uuid: String, initialG
             onDismiss = { showDelete = false },
         )
     }
+}
+
+/** プレイ記録のゲームを選ぶ。記録を付けるのは本体だけ(拡張は「使った拡張」で選ぶ)。所有中でアーカイブしていない物。 */
+@Composable
+internal fun GamePickerDialog(library: Library, onPick: (Game) -> Unit, onDismiss: () -> Unit) {
+    var search by remember { mutableStateOf("") }
+    val all = remember(library) {
+        library.games.filter { !it.isExpansion && it.status == GameStatus.OWNED && !it.isArchived }.sortedBy { it.title }
+    }
+    val choices = all.filter { it.title.contains(search.trim(), ignoreCase = true) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("ゲームを選ぶ") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    label = { Text("検索") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    itemsIndexed(choices, key = { _, g -> g.uuid }) { index, g ->
+                        val spec = listOfNotNull(Format.players(g.minPlayers, g.maxPlayers), Format.minutes(g.minPlayTimeMinutes, g.maxPlayTimeMinutes)).joinToString(" ・ ")
+                        GameChoiceRow(g, index, choices.size, onClick = { onPick(g) }, supporting = spec)
+                    }
+                }
+                if (choices.isEmpty()) {
+                    Text(
+                        "当てはまるゲームがありません。先にコレクションへ登録してください。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("閉じる") } },
+    )
 }

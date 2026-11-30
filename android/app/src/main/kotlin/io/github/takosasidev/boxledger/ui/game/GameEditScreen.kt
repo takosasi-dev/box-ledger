@@ -53,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,26 +119,27 @@ fun GameEditScreen(
     // 開いたときの中身を元にする(入力の途中で、ほかの変更に上書きされないように)
     val original = remember(uuid) { library.game(uuid) }
 
-    var title by remember { mutableStateOf(original?.title.orEmpty()) }
-    var status by remember { mutableStateOf(original?.status ?: if (wish) GameStatus.WISHLIST else GameStatus.OWNED) }
-    var parent by remember { mutableStateOf(original?.parentUuid ?: parentUuid.ifEmpty { null }) }
-    var barcodeText by remember { mutableStateOf(original?.barcodeValue ?: barcode) }
-    var photo by remember { mutableStateOf(original?.boxPhotoFile) }
-    var minPlayers by remember { mutableStateOf(original?.minPlayers?.toString().orEmpty()) }
-    var maxPlayers by remember { mutableStateOf(original?.maxPlayers?.toString().orEmpty()) }
-    var minTime by remember { mutableStateOf(original?.minPlayTimeMinutes?.toString().orEmpty()) }
-    var maxTime by remember { mutableStateOf(original?.maxPlayTimeMinutes?.toString().orEmpty()) }
-    var complexity by remember { mutableStateOf(original?.complexityRating) }
-    var price by remember { mutableStateOf(original?.purchasePrice?.toString().orEmpty()) }
-    var foreign by remember { mutableStateOf(original?.purchaseCurrency != null) }
-    var currency by remember { mutableStateOf(original?.purchaseCurrency ?: "USD") }
-    var foreignAmount by remember { mutableStateOf(original?.purchaseForeignAmount?.toPlainString().orEmpty()) }
-    var rate by remember { mutableStateOf(original?.purchaseExchangeRate?.toPlainString().orEmpty()) }
-    var purchaseDate by remember { mutableStateOf(original?.purchaseDate) }
-    var location by remember { mutableStateOf(original?.storageLocation.orEmpty()) }
-    var rating by remember { mutableStateOf(original?.personalRating) }
-    var tags by remember { mutableStateOf(original?.genreTagUuids.orEmpty().toSet()) }
-    var winCondition by remember { mutableStateOf(original?.winCondition ?: WinCondition.HIGH_SCORE) }
+    // 入力の途中の値は rememberSaveable で持ち、画面を回しても(カメラのアプリから戻って作り直されても)消さない
+    var title by rememberSaveable { mutableStateOf(original?.title.orEmpty()) }
+    var status by rememberSaveable { mutableStateOf(original?.status ?: if (wish) GameStatus.WISHLIST else GameStatus.OWNED) }
+    var parent by rememberSaveable { mutableStateOf(original?.parentUuid ?: parentUuid.ifEmpty { null }) }
+    var barcodeText by rememberSaveable { mutableStateOf(original?.barcodeValue ?: barcode) }
+    var photo by rememberSaveable { mutableStateOf(original?.boxPhotoFile) }
+    var minPlayers by rememberSaveable { mutableStateOf(original?.minPlayers?.toString().orEmpty()) }
+    var maxPlayers by rememberSaveable { mutableStateOf(original?.maxPlayers?.toString().orEmpty()) }
+    var minTime by rememberSaveable { mutableStateOf(original?.minPlayTimeMinutes?.toString().orEmpty()) }
+    var maxTime by rememberSaveable { mutableStateOf(original?.maxPlayTimeMinutes?.toString().orEmpty()) }
+    var complexity by rememberSaveable { mutableStateOf(original?.complexityRating) }
+    var price by rememberSaveable { mutableStateOf(original?.purchasePrice?.toString().orEmpty()) }
+    var foreign by rememberSaveable { mutableStateOf(original?.purchaseCurrency != null) }
+    var currency by rememberSaveable { mutableStateOf(original?.purchaseCurrency ?: "USD") }
+    var foreignAmount by rememberSaveable { mutableStateOf(original?.purchaseForeignAmount?.toPlainString().orEmpty()) }
+    var rate by rememberSaveable { mutableStateOf(original?.purchaseExchangeRate?.toPlainString().orEmpty()) }
+    var purchaseDate by rememberSaveable { mutableStateOf(original?.purchaseDate) }
+    var location by rememberSaveable { mutableStateOf(original?.storageLocation.orEmpty()) }
+    var rating by rememberSaveable { mutableStateOf(original?.personalRating) }
+    var tags by rememberSaveable { mutableStateOf(original?.genreTagUuids.orEmpty().toSet()) }
+    var winCondition by rememberSaveable { mutableStateOf(original?.winCondition ?: WinCondition.HIGH_SCORE) }
     var showParentMenu by remember { mutableStateOf(false) }
 
     // ---- 入力の確かめ ----
@@ -153,8 +155,9 @@ fun GameEditScreen(
     val yen = if (foreign) foreignYen else price.toIntOrNull()
     val canSave = title.isNotBlank() && playersOk && timeOk && foreignOk
     // 自分が拡張を持っているなら、自分を拡張にはできない(拡張の拡張は作れない)
-    val hasExpansions = original != null && library.expansionsOf(original.uuid).isNotEmpty()
-    val parentChoices = library.games.filter { !it.isExpansion && it.uuid != original?.uuid }.sortedBy { it.title }
+    // 文字を打つたびに並べ替え直さないように、データが変わったときだけ作り直す
+    val hasExpansions = remember(library, original) { original != null && library.expansionsOf(original.uuid).isNotEmpty() }
+    val parentChoices = remember(library, original) { library.games.filter { !it.isExpansion && it.uuid != original?.uuid }.sortedBy { it.title } }
 
     // ---- 写真 ----
     val importPhoto: (Uri) -> Unit = { uri ->

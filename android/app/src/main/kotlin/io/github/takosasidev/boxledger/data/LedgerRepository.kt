@@ -243,8 +243,10 @@ class LedgerRepository private constructor(context: Context) {
         afterChange()
     }
 
-    suspend fun updateSettings(transform: (AppSettings) -> AppSettings) = db.withTransaction {
-        dao.upsert(transform(settingsOnce()).toEntity())
+    suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        db.withTransaction { dao.upsert(transform(settingsOnce()).toEntity()) }
+        // 色・ライト / ダーク・未プレイの日数はウィジェットにも出るので、描き直す
+        LedgerWidget.refresh(appContext)
     }
 
     // ---- バックアップ ------------------------------------------------------

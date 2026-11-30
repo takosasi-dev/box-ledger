@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- テーマのアイコン(Android 13 以降)用。前景と同じ箱とふたを 1 色で描き、台帳の線は穴にする(1 色だと線が消えるため)。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- ふた -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M31,36h46v11h-46z" />
+    <!-- 箱の本体と、台帳の線の穴 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M34,49h40v25h-40z M40,54h28v3h-28z M40,60h28v3h-28z M40,66h18v3h-18z" />
+</vector>

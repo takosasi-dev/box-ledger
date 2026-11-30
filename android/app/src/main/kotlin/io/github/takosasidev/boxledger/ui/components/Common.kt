@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
@@ -312,6 +313,12 @@ fun ConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        // 消す確認には記号を添えて、ほかの確認と見分けやすくする(文字でも「削除」と書く)
+        icon = if (danger) {
+            { Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) }
+        } else {
+            null
+        },
         title = { Text(title) },
         text = { Text(text) },
         confirmButton = {
@@ -321,6 +328,28 @@ fun ConfirmDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("キャンセル") } },
     )
+}
+
+/** ダイアログの中で 1 つを選ぶ行(箱の写真と名前)。スキャンの「どのゲームですか」とプレイのゲーム選びで使う。 */
+@Composable
+fun GameChoiceRow(game: Game, index: Int, count: Int, onClick: () -> Unit, supporting: String? = null) {
+    Surface(
+        onClick = onClick,
+        shape = groupShape(index, count),
+        // ダイアログの地(surfaceContainerHigh)から浮かせ、サムネイルの地(Highest)とも分ける
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            GameThumb(game, Modifier.size(40.dp), reqPx = 128, corner = 12.dp)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(game.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (!supporting.isNullOrEmpty()) {
+                    Text(supporting, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+            }
+        }
+    }
 }
 
 /** 日付を選ぶボタン。押すとカレンダーが出る。[onClear] があれば「未設定」に戻せる。 */

@@ -20,17 +20,19 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -52,10 +54,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size as GeoSize
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -69,6 +76,7 @@ import io.github.takosasidev.boxledger.core.barcode.Luma
 import io.github.takosasidev.boxledger.core.barcode.BarcodeKind
 import io.github.takosasidev.boxledger.core.model.Game
 import io.github.takosasidev.boxledger.ui.components.EmptyState
+import io.github.takosasidev.boxledger.ui.components.GameChoiceRow
 import io.github.takosasidev.boxledger.ui.components.cameraPermissionBlocked
 import io.github.takosasidev.boxledger.ui.components.openAppSettings
 import kotlinx.coroutines.delay
@@ -153,45 +161,27 @@ fun ScanScreen(games: List<Game>, onBack: () -> Unit, onFound: (String) -> Unit,
         } else {
             Box(Modifier.padding(padding).fillMaxSize().background(Color.Black)) {
                 CameraPreview(onDecoded = { if (code == null) code = it }, modifier = Modifier.fillMaxSize())
-                ScanFrame(Modifier.align(Alignment.Center))
-                Text(
-                    "バーコードを枠に合わせてください",
-                    color = Color.White,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp),
-                )
-                if (slow) {
-                    Button(onClick = { onNew("") }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp)) {
-                        Text("手入力で登録")
-                    }
-                }
+                ScanOverlay(slow = slow, onManual = { onNew("") })
             }
         }
     }
 
     // 同じ番号のゲームが複数ある(同じ商品を別の名前で登録した)ときは選ばせる
     if (matches.size > 1) {
-        AlertDialog(
-            onDismissRequest = { code = null },
-            title = { Text("どのゲームですか") },
-            text = {
-                Column {
-                    matches.forEach { item ->
-                        Text(
-                            item.title,
-                            modifier = Modifier.fillMaxWidth().clickable { onFound(item.uuid) }.padding(vertical = 14.dp),
-                        )
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { code = null }) { Text("読み直す") } },
-        )
+        ScanMatchDialog(matches, onPick = { onFound(it.uuid) }, onRetry = { code = null })
     }
 }
 
-/** 読み取りの枠と、上下に動く線。 */
+/** 枠の比率(横 / 縦)と、画面の幅に対する枠の幅。箱の JAN は横に長いので横長の枠にする。 */
+private const val FRAME_RATIO = 1.6f
+private const val FRAME_WIDTH = 0.8f
+
+/**
+ * カメラの上に重ねる物(枠の外を暗くする幕・枠・動く線・案内・手入力のボタン)。
+ * カメラと切り離してあるので、PC の上でも画像にできる(ScreenshotTest)。
+ */
 @Composable
-private fun ScanFrame(modifier: Modifier = Modifier) {
-    val color = MaterialTheme.colorScheme.primary
+internal fun ScanOverlay(slow: Boolean, onManual: () -> Unit, modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "scan")
     val position by transition.animateFloat(
         initialValue = 0.1f,
@@ -199,14 +189,57 @@ private fun ScanFrame(modifier: Modifier = Modifier) {
         animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Reverse),
         label = "scanLine",
     )
-    Box(
-        modifier.fillMaxWidth(0.8f).aspectRatio(1.6f)
-            .clip(RoundedCornerShape(16.dp))
-            .border(3.dp, color, RoundedCornerShape(16.dp))
-            .drawBehind {
-                val y = size.height * position
-                drawLine(color, Offset(24f, y), Offset(size.width - 24f, y), strokeWidth = 4f)
-            },
+    val line = MaterialTheme.colorScheme.primaryContainer
+    Box(modifier.fillMaxSize()) {
+        // 枠の外を暗くして、どこに合わせればよいかを目立たせる(枠の中だけ穴を開ける)
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                .drawWithContent {
+                    val w = size.width * FRAME_WIDTH
+                    val h = w / FRAME_RATIO
+                    val topLeft = Offset((size.width - w) / 2f, (size.height - h) / 2f)
+                    val corner = CornerRadius(20.dp.toPx())
+                    drawRect(Color.Black.copy(alpha = 0.5f))
+                    drawRoundRect(Color.Transparent, topLeft, GeoSize(w, h), corner, blendMode = BlendMode.Clear)
+                    drawRoundRect(Color.White, topLeft, GeoSize(w, h), corner, style = Stroke(3.dp.toPx()))
+                    val y = topLeft.y + h * position
+                    drawLine(line, Offset(topLeft.x + 20.dp.toPx(), y), Offset(topLeft.x + w - 20.dp.toPx(), y), strokeWidth = 3.dp.toPx())
+                },
+        )
+        // 案内は明るい映像の上でも読めるように、暗い札の上に置く
+        Text(
+            "バーコードを枠に合わせてください",
+            color = Color.White,
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp)
+                .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(50))
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        if (slow) {
+            Button(onClick = onManual, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp).height(56.dp)) {
+                Icon(Icons.Filled.Keyboard, contentDescription = null, modifier = Modifier.size(20.dp))
+                Text("手入力で登録", Modifier.padding(start = 8.dp))
+            }
+        }
+    }
+}
+
+/** 同じ番号のゲームが複数あるときに選ばせる。 */
+@Composable
+internal fun ScanMatchDialog(matches: List<Game>, onPick: (Game) -> Unit, onRetry: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onRetry,
+        icon = { Icon(Icons.Filled.QrCodeScanner, contentDescription = null) },
+        title = { Text("どのゲームですか") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                matches.forEachIndexed { index, item ->
+                    GameChoiceRow(item, index, matches.size, onClick = { onPick(item) }, supporting = item.storageLocation)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onRetry) { Text("読み直す") } },
     )
 }
 

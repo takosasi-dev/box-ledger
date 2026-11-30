@@ -1,8 +1,13 @@
 package io.github.takosasidev.boxledger.ui.lending
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.takosasidev.boxledger.ui.components.GroupItem
 import io.github.takosasidev.boxledger.ui.components.LeadingIcon
@@ -21,13 +26,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,7 +69,6 @@ fun LendDialog(vm: LedgerViewModel, library: Library, gameUuid: String, onDismis
     var newName by remember { mutableStateOf("") }
     var lentAt by remember { mutableStateOf(LocalDate.now()) }
     var expected by remember { mutableStateOf<LocalDate?>(LocalDate.now().plusDays(7)) }
-    var showPlayers by remember { mutableStateOf(false) }
     // 「貸し出す」の 2 度押しで、同じ名前の人が 2 人できたり「もう貸出中です」が出たりしないようにする。
     // ボタンを押せなくするだけでは、描き直しの前に来た 2 回目を止められないので、onClick の中でも見る
     var saving by remember { mutableStateOf(false) }
@@ -76,19 +77,22 @@ fun LendDialog(vm: LedgerViewModel, library: Library, gameUuid: String, onDismis
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Filled.SwapHoriz, contentDescription = null) },
         title = { Text("貸し出す") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (candidates.isNotEmpty()) {
-                    OutlinedButton(onClick = { showPlayers = true }, enabled = newName.isBlank()) {
-                        Text("相手: ${library.player(playerUuid)?.name ?: "選ぶ"}")
-                    }
-                    DropdownMenu(expanded = showPlayers, onDismissRequest = { showPlayers = false }) {
+                    // 相手は札で並べて 1 回のタップで選ぶ(新しい名前を打っている間は選べない)
+                    Text("相手", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         candidates.forEach { p ->
-                            DropdownMenuItem(text = { Text(p.name) }, onClick = {
-                                playerUuid = p.uuid
-                                showPlayers = false
-                            })
+                            FilterChip(
+                                selected = playerUuid == p.uuid && newName.isBlank(),
+                                enabled = newName.isBlank(),
+                                onClick = { playerUuid = p.uuid },
+                                label = { Text(p.name) },
+                                leadingIcon = { PlayerAvatar(p.name, p.colorArgb, size = 20.dp) },
+                            )
                         }
                     }
                 }
@@ -97,11 +101,12 @@ fun LendDialog(vm: LedgerViewModel, library: Library, gameUuid: String, onDismis
                     onValueChange = { newName = it.take(50) },
                     label = { Text(if (candidates.isEmpty()) "相手の名前" else "新しい相手の名前(登録していない人)") },
                     singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 DateField("貸出日", lentAt, { lentAt = it })
                 DateField("返却予定日", expected, { expected = it }, onClear = { expected = null })
                 if (!dateOk) Text("返却予定日が貸出日より前です", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                Text("返却予定日の前日と当日に、通知でお知らせします。", style = MaterialTheme.typography.bodySmall)
+                Text("返却予定日の前日と当日に、通知でお知らせします。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = {
